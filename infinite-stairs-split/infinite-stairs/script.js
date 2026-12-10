@@ -112,12 +112,14 @@ function showCard() {
       <p>🪙 +${earned} コイン獲得</p>
       <p>A / D キー、Space でリトライ</p>
       <button class="btn" onclick="setView('lobby')">ロビーへ戻る</button>
+<button class="btn" onclick="setView('ranking')">🏆 ランキングを見る</button>
     `;
   }
 }
 
 function end(isFall) {
   state = 'over';
+  rankingSaveResult(score);
   fall = isFall;
   overAt = performance.now();
 
@@ -4159,6 +4161,7 @@ function setView(v) {
   bgmStop();
 
   const ig = v === 'game';
+  const isRanking = v === 'ranking';
 
   cdTimer.forEach(clearTimeout);
   cdTimer = [];
@@ -4168,14 +4171,20 @@ function setView(v) {
   $('hud').style.display = ig ? '' : 'none';
   $('ctl').style.display = ig ? '' : 'none';
 
-  scr.style.display = ig ? 'none' : 'flex';
+  scr.style.display = (ig || isRanking) ? 'none' : 'flex';
+  $('rankingScreen').style.display = isRanking ? 'flex' : 'none';
 
-  if (ig) {
-    reset();
-  } else {
-    $('ov').style.display = 'none';
-    render();
-  }
+
+if (ig) {
+  reset();
+} else if (isRanking) {
+  $('ov').style.display = 'none';
+  renderRanking();
+} else {
+  $('rankingScreen').style.display = 'none';
+  $('ov').style.display = 'none';
+  render();
+}
 }
 
 /* ガチャ */
@@ -4586,6 +4595,7 @@ function startCount() {
 
       if (i === 3) {
         state = 'play';
+        rankingStart();
         bgmStart();
       }
     }, i * 800));
@@ -4713,6 +4723,10 @@ function render(res) {
       <div class="two">
         <button onclick="setView('gacha')">🎰 ガチャ</button>
         <button onclick="setView('custom')">👕 カスタマイズ</button>
+              <button class="mode" onclick="setView('ranking')">
+        <b>🏆 ランキング</b>
+        <span>みんなのプレイ記録を確認</span>
+      </button>
       </div>
 
       <div class="info-text">
@@ -4876,3 +4890,189 @@ resize();
 reset();
 setView('lobby');
 requestAnimationFrame(frame);
+
+
+/* ========================================
+   ランキング機能
+   ======================================== */
+
+const RANKING_KEY = 'infiniteStairsRanking_v1';
+
+let rankingStartedAt = null;
+let rankingResultSaved = false;
+
+// 記録を読み込む
+function getRankingRecords() {
+  try {
+    const data = JSON.parse(
+      localStorage.getItem(RANKING_KEY) || '[]'
+    );
+
+    return Array.isArray(data) ? data : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+// 段数の多い順、同じ段数なら時間の短い順
+function sortRanking(records) {
+  return records.sort((a, b) => {
+    if (b.steps !== a.steps) {
+      return b.steps - a.steps;
+    }
+
+    return a.timeMs - b.timeMs;
+  });
+}
+
+// プレイ時間の表示
+function formatRankingTime(ms) {
+  const total = Math.floor(ms / 1000);
+  const min = Math.floor(total / 60);
+  const sec = total % 60;
+
+  return min > 0
+    ? `${min}分${String(sec).padStart(2, '0')}秒`
+    : `${sec}秒`;
+}
+
+// GO! の瞬間に計測開始
+function rankingStart() {
+  rankingStartedAt = performance.now();
+  rankingResultSaved = false;
+}
+
+// ゲームオーバー時に記録
+function rankingSaveResult(steps) {
+  if (rankingStartedAt === null || rankingResultSaved) {
+    return;
+  }
+
+  const timeMs = Math.floor(
+    performance.now() - rankingStartedAt
+  );
+
+  const records = getRankingRecords();
+
+  records.push({
+    steps: Math.max(0, Math.floor(Number(steps) || 0)),
+    timeMs,
+    date: new Date().toISOString()
+  });
+
+  try {
+    // 全プレイ結果を保存
+    localStorage.setItem(
+      RANKING_KEY,
+      JSON.stringify(records)
+    );
+
+    rankingResultSaved = true;
+  } catch (e) {
+    console.error('ランキングを保存できませんでした', e);
+  }
+}
+
+// ランキング画面を表示
+function renderRanking() {
+  const list = document.getElementById('rankingList');
+
+  if (!list) {
+    console.error('rankingList が見つかりません');
+    return;
+  }
+
+  const records = sortRanking(getRankingRecords());
+
+  if (records.length === 0) {
+    list.innerHTML = `
+      <div class="ranking-empty">
+        まだプレイ記録がありません。<br>
+        無限階段に挑戦してみよう！
+      </div>
+    `;
+    return;
+  }
+
+  // 表示は上位10件
+  list.innerHTML = `
+    <div class="ranking-head">
+      <span>順位</span>
+      <span>上った段数</span>
+      <span>プレイ時間</span>
+    </div>
+
+    ${records.slice(0, 10).map((r, i) => `
+      <div class="ranking-row ${i === 0 ? 'ranking-first' : ''}">
+        <span>${i + 1}位</span>
+        <strong>${r.steps}段</strong>
+        <span>${formatRankingTime(r.timeMs)}</span>
+      </div>
+    `).join('')}
+  `;
+}
+
+// ランキング画面のデザイン
+(function addRankingStyle() {
+  if (document.getElementById('rankingStyle')) return;
+
+  const style = document.createElement('style');
+  style.id = 'rankingStyle';
+
+  style.textContent = `
+    #rankingScreen {
+      box-sizing: border-box;
+      position: absolute;
+      inset: 0;
+      z-index: 30;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      overflow-y: auto;
+      padding: 24px 18px;
+      background: var(--bg, #f3efe6);
+      color: var(--fg, #2a2540);
+      text-align: center;
+    }
+
+    #rankingList {
+      width: min(100%, 520px);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    #rankingList .ranking-head,
+    #rankingList .ranking-row {
+      display: grid;
+      grid-template-columns: .7fr 1.25fr 1.1fr;
+      align-items: center;
+      gap: 6px;
+      padding: 12px 10px;
+      border-radius: 12px;
+      background: rgba(255,255,255,.8);
+      color: #2a2540;
+    }
+
+    #rankingList .ranking-head {
+      font-weight: bold;
+      background: rgba(42,37,64,.1);
+    }
+
+    #rankingList .ranking-first {
+      outline: 2px solid #e6ad38;
+      background: #fff4d4;
+    }
+
+    #rankingList .ranking-empty {
+      padding: 28px 16px;
+      border-radius: 14px;
+      background: rgba(255,255,255,.8);
+      line-height: 1.8;
+    }
+  `;
+
+  document.head.appendChild(style);
+})();
+

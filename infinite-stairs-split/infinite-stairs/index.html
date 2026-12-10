@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>無限階段</title>
+
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -18,6 +19,14 @@
   <div id="cut"></div>
   <div id="cd"></div>
   <div id="ov"><div id="card"></div></div>
+  <div id="rankingScreen" style="display:none;">
+  <h1>🏆 ランキング</h1>
+  <div id="rankingList"></div>
+  <button class="btn" onclick="setView('lobby')"
+  style="background:#2a2540; color:white;">
+    戻る
+  </button>
+</div>
   <div id="ctl"><button id="bl">◀ A</button><button id="br">D ▶</button></div>
 </div>
 <script src="script.js"></script>
